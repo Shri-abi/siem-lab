@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIEM Lab</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.45 -apple-system,"Segoe UI",sans-serif;background:#0a0e1a;color:#e2e8f0;padding:20px;max-width:1200px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+h1{font-size:18px} h2{font-size:13px;color:#94a3b8;margin-bottom:8px}
+#status{font-size:12px;color:#94a3b8}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:#0d1224;border:1px solid #1e2744;border-radius:8px;padding:14px;overflow-x:auto}
+.metrics b{display:block;font-size:26px} .metrics span{font-size:12px;color:#94a3b8}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td,th{text-align:left;padding:4px 8px 4px 0;border-bottom:1px solid #1e2744;white-space:nowrap}
+th{color:#64748b;font-weight:500} .critical{color:#f87171} .high{color:#fbbf24}
+@media(max-width:800px){.metrics{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>SIEM Lab</h1><div id="status">Connecting</div></header>
+<div class="metrics">
+  <div class="card"><b id="total_logs">-</b><span>events</span></div>
+  <div class="card"><b id="total_threats">-</b><span>matched a blocklist</span></div>
+  <div class="card"><b id="total_alerts">-</b><span>alerts</span></div>
+  <div class="card"><b id="threat_rate">-</b><span>% of events flagged</span></div>
+</div>
+<div class="grid">
+  <div class="card"><h2>Latest events</h2><table id="logs"></table></div>
+  <div class="card"><h2>Critical alerts</h2><table id="alerts"></table></div>
+  <div class="card"><h2>Most seen flagged IPs</h2><table id="top"></table></div>
+  <div class="card"><h2>Unusual events (Isolation Forest)</h2><table id="anomalies"></table></div>
+</div>
+<script>
+const API = 'http://localhost:8000';
+const get = path => fetch(API + path).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const clock = t => String(t).slice(11, 19);
+
+// Values come from log data, so they are only ever written as text.
+function fill(id, cols, rows) {
+  const table = document.getElementById(id);
+  table.replaceChildren();
+  const head = table.insertRow();
+  cols.forEach(([name]) => { const th = document.createElement('th'); th.textContent = name; head.append(th); });
+  rows.forEach(row => {
+    const tr = table.insertRow();
+    cols.forEach(([name, value]) => {
+      const td = tr.insertCell();
+      td.textContent = value(row);
+      if (name === 'Severity' && ['critical', 'high'].includes(row.severity)) td.className = row.severity;
+    });
+  });
+}
+
+async function refresh() {
+  const status = document.getElementById('status');
+  try {
+    const [stats, logs, alerts, top, anomalies] = await Promise.all([
+      get('/stats'), get('/logs?limit=12'), get('/alerts?limit=12&severity=critical'),
+      get('/threats/top?limit=8'), get('/anomalies?limit=8')]);
+    ['total_logs', 'total_threats', 'total_alerts', 'threat_rate'].forEach(k =>
+      document.getElementById(k).textContent = stats[k].toLocaleString());
+    fill('logs', [['Time', r => clock(r.timestamp)], ['Source', r => r.source_ip], ['Event', r => r.event_type], ['Severity', r => r.severity]], logs);
+    fill('alerts', [['Time', r => clock(r.timestamp)], ['Source', r => r.source_ip], ['Type', r => r.alert_type], ['Severity', r => r.severity]], alerts);
+    fill('top', [['Source', r => r.source_ip], ['Events', r => r.count]], top);
+    fill('anomalies', [['Source', r => r.source_ip], ['Event', r => r.event_type], ['Score', r => r.anomaly_score]], anomalies);
+    status.textContent = 'Updated ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    status.textContent = 'API not reachable';
+  }
+}
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

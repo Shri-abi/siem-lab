@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+kafka-python
+psycopg2-binary
+redis
+requests
+pandas
+scikit-learn
+torch
+pytest
+httpx
